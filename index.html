@@ -816,6 +816,16 @@ button[onclick="cancelSale()"], button[onclick="saveRecordSale()"] { padding: 8p
             </div>
         </div>
         
+        <div class="row">
+            <div class="input-group" style="margin-bottom: 15px;">
+                <label style="font-size: 11px;">Payment Date</label>
+                <input type="date" id="editSalePayDate" style="padding: 10px; font-size: 13px;">
+            </div>
+            <div class="input-group" style="margin-bottom: 15px;">
+                <label style="font-size: 11px;">Payment Time</label>
+                <input type="time" id="editSalePayTime" style="padding: 10px; font-size: 13px;">
+            </div>
+        </div>
         <div style="display: flex; gap: 8px;">
             <button onclick="document.getElementById('editSaleModal').style.display='none'" style="flex:1; padding:12px; border:none; border-radius:8px; background:#f1f5f9; cursor:pointer; font-weight:600;">Cancel</button>
             <button onclick="saveSaleEdits()" style="flex:1; padding:12px; border:none; border-radius:8px; background:#0ea5e9; color:white; cursor:pointer; font-weight:600;">Update Bill</button>
@@ -2132,7 +2142,7 @@ async function executeFinalSale() {
     const btn = document.getElementById('confirmSaveBillBtn');
     if(btn) { btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...'; btn.disabled = true; }
     
-    document.getElementById('previewSaleModal').style.display = 'none'; // প্রিভিউ পপ-আপ বন্ধ করবে
+    document.getElementById('previewSaleModal').style.display = 'none';
     
     if(saleCart.length === 0) {
         if(btn) { btn.innerHTML = '<i class="fas fa-check-double"></i> Save Bill'; btn.disabled = false; }
@@ -2191,13 +2201,14 @@ async function executeFinalSale() {
             if (originalSaleData.paymentHistory && originalSaleData.paymentHistory.length > 0) {
                 finalPaymentHistory = [...originalSaleData.paymentHistory];
             } else if (originalSaleData.paid > 0) {
-                finalPaymentHistory.push({ amount: originalSaleData.paid, date: originalSaleData.timestamp ? originalSaleData.timestamp.toDate().toISOString() : new Date().toISOString(), method: "Cash" });
+                finalPaymentHistory.push({ amount: originalSaleData.paid, date: originalSaleData.timestamp ? originalSaleData.timestamp.toDate().toISOString() : dateObj.toISOString(), method: "Cash" });
             }
             
             const oldPaid = Number(document.getElementById('saleOldPaidValue').value) || 0;
             const newlyPaidAmount = paid - oldPaid;
             if (newlyPaidAmount !== 0) { 
-                finalPaymentHistory.push({ amount: newlyPaidAmount, date: new Date().toISOString(), method: payMethod });
+                // Edit Bill-এর সেট করা Date ও Time সেভ হবে
+                finalPaymentHistory.push({ amount: newlyPaidAmount, date: dateObj.toISOString(), method: payMethod });
             }
 
             let returnedItems = [];
@@ -2230,7 +2241,8 @@ async function executeFinalSale() {
 
         } else {
             if (paid !== 0) {
-                finalPaymentHistory.push({ amount: paid, date: new Date().toISOString(), method: payMethod });
+                // নতুন Sell Add-এর সেট করা Date ও Time সেভ হবে
+                finalPaymentHistory.push({ amount: paid, date: dateObj.toISOString(), method: payMethod });
             }
         }
         
@@ -2256,7 +2268,8 @@ async function executeFinalSale() {
         };
 
         if (typeof editingHistoryId !== 'undefined' && editingHistoryId) {
-            saleDataToSave.lastPaymentDate = firebase.firestore.FieldValue.serverTimestamp(); 
+            // Edit Bill-এর ক্ষেত্রেও সেট করা Date ও Time সেভ হবে
+            saleDataToSave.lastPaymentDate = customTimestamp; 
             if (exchangeLogText) {
                 saleDataToSave.exchangeHistory = firebase.firestore.FieldValue.arrayUnion(exchangeLogText);
             }
@@ -3379,9 +3392,13 @@ async function deleteOrder(id) {
             <p style="margin:0 0 6px; font-size:11px; font-weight:800; color:#166534; text-transform:uppercase;"><i class="fas fa-list-ol"></i> Payment History</p>`;
         d.paymentHistory.forEach((ph, index) => {
             let phDate = new Date(ph.date).toLocaleDateString('en-IN') + ' ' + new Date(ph.date).toLocaleTimeString('en-IN', {hour: '2-digit', minute:'2-digit'});
+            let payMode = ph.method || 'Cash';
+            let modeBadge = payMode === 'Online' 
+                ? `<span style="background:#e0f2fe; color:#0284c7; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:700; margin-left:4px;">Online</span>`
+                : `<span style="background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:700; margin-left:4px;">Cash</span>`;
             let amountTxt = ph.amount < 0 ? `<strong style="color:#ef4444;">- ₹${Math.abs(ph.amount)} (Returned)</strong>` : `<strong>+ ₹${ph.amount}</strong>`;
-            paymentListHtml += `<div style="display:flex; justify-content:space-between; font-size:11px; color:#15803d; border-bottom:1px dashed #bbf7d0; padding:4px 0;">
-                <span>${index + 1}. ${phDate}</span> ${amountTxt}
+            paymentListHtml += `<div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#15803d; border-bottom:1px dashed #bbf7d0; padding:4px 0;">
+                <span>${index + 1}. ${phDate} ${modeBadge}</span> ${amountTxt}
             </div>`;
         });
         paymentListHtml += `</div>`;
@@ -3524,6 +3541,17 @@ async function deleteOrder(id) {
     
     document.getElementById('editSalePayMethod').value = d.paymentMethod || "Cash";
     document.getElementById('editSaleTxnNote').value = d.txnNote || "";
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    
+    if(document.getElementById('editSalePayDate')) {
+        document.getElementById('editSalePayDate').value = `${yyyy}-${mm}-${dd}`;
+        document.getElementById('editSalePayTime').value = `${hh}:${min}`;
+    }
 
     const baseP = Number(d.price || d.totalAmount || 0);
     const disc = Number(d.discount || 0);
@@ -3574,6 +3602,13 @@ async function saveSaleEdits() {
     const newPayment = Number(document.getElementById('editSaleNewPayment').value) || 0; 
     const payMethod = document.getElementById('editSalePayMethod').value;
     const txnNote = document.getElementById('editSaleTxnNote').value.trim();
+    const pDate = document.getElementById('editSalePayDate').value;
+const pTime = document.getElementById('editSalePayTime').value;
+let payDateObj = new Date();
+if (pDate && pTime) {
+    payDateObj = new Date(`${pDate}T${pTime}`);
+}
+const customPayTimestamp = firebase.firestore.Timestamp.fromDate(payDateObj);
 
     const finalTotal = basePrice - discount;
     let totalPaid = oldPaid + newPayment;
@@ -3589,7 +3624,7 @@ async function saveSaleEdits() {
             buyerName: bName, buyerPhone: bPhone, discount: discount,
             paid: paid, due: dueAmount, profit: profit, totalAmount: finalTotal,
             paymentMethod: payMethod, txnNote: txnNote,
-            lastPaymentDate: firebase.firestore.FieldValue.serverTimestamp()
+            lastPaymentDate: customPayTimestamp
         };
 
         if (newPayment !== 0) { // মাইনাস পেমেন্ট সাপোর্ট করার জন্য
@@ -3597,7 +3632,7 @@ async function saveSaleEdits() {
             if (actualNewPaymentAdded !== 0) {
                 updateData.paymentHistory = firebase.firestore.FieldValue.arrayUnion({
                     amount: actualNewPaymentAdded,
-                    date: new Date().toISOString(),
+                    date: payDateObj.toISOString(),
                     method: payMethod
                 });
             }
